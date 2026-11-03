@@ -29,6 +29,9 @@ Recall (local):
                                   the sessions that edited a file, why (your request), and commits
   export <project> | --all [--out DIR] [--since DATE] [--tools] [--no-redact]
                                   Markdown notes per session + project index (Obsidian-friendly)
+  resume [<title words | id>] [--cwd DIR] [--print]
+                                  continue a session by name, from any computer (the cloud brings
+                                  its transcript here); no words: the latest sessions
 
 Archive:
   forget session <id>… | project <name> | text "<leaked string>"  [--yes] [--transcripts]
@@ -58,6 +61,8 @@ Cloud (optional: your own Neon Postgres, read from claude.ai; needs uv):
   cloud status                    what the cloud holds: schema version, computers, last syncs
   cloud instructions              print the claude.ai connector + project setup (NEON_PROJECT_ID)
   cloud sync | sync               push now (the Stop hook does this after every reply)
+  cloud transcripts [all|off|N]   how long whole transcripts stay in the cloud for `resume`
+                                  (all computers; default all); no value: what it holds
   cloud init                      re-apply the schema (repair; upgrades happen on their own)
   cloud reader-password           rotate the connector's password (reconnect it on claude.ai)
 
@@ -140,9 +145,11 @@ def cloud(args: list[str]) -> None:
     if action == "connect":
         cloud_connect()
         return
-    if action not in CLOUD_FLAGS:
+    if action == "transcripts":
+        action, extra = ("status", []) if not extra else ("transcripts", ["--transcript-days", extra[0]])
+    if action not in CLOUD_FLAGS and action != "transcripts":
         sys.exit(f"unknown cloud action {action!r}: use connect, setup, status, instructions, sync, "
-                 f"init or reader-password")
+                 f"transcripts, init or reader-password")
     for problem in sync.env_problems():
         print(f"warning: {problem}", file=sys.stderr)
     if not sync.neon_url():
@@ -151,7 +158,20 @@ def cloud(args: list[str]) -> None:
     uv = sync.find_uv()
     if not uv:
         sys.exit("cloud needs uv to fetch the Postgres driver: https://docs.astral.sh/uv/")
-    sys.exit(subprocess.call(sync.uv_command(uv, *CLOUD_FLAGS[action], *extra)))
+    sys.exit(subprocess.call(sync.uv_command(uv, *CLOUD_FLAGS.get(action, []), *extra)))
+
+
+def resume(args: list[str]) -> None:
+    from brain import carry
+
+    uv = sync.find_uv() if sync.neon_url() and "--local" not in args else None
+    if not uv:
+        carry.main(args)
+        return
+    try:
+        sys.exit(subprocess.call(sync.uv_script(uv, Path(carry.__file__).resolve(), *args)))
+    except KeyboardInterrupt:
+        sys.exit(130)
 
 
 def _retention_days() -> int | None:
@@ -237,6 +257,8 @@ def main(argv=None) -> None:
         cloud(rest)
     elif command == "sync":
         cloud(["sync", *rest])
+    elif command == "resume":
+        resume(rest)
     else:
         sys.exit(f"unknown command {command!r}\n\n{USAGE}")
 

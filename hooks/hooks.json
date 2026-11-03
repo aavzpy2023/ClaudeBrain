@@ -57,7 +57,8 @@
             "type": "command",
             "command": "python3",
             "args": [
-              "${CLAUDE_PLUGIN_ROOT}/brain/hook.py"
+              "${CLAUDE_PLUGIN_ROOT}/brain/hook.py",
+              "--ended"
             ],
             "timeout": 120
           }

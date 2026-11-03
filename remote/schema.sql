@@ -3,7 +3,7 @@
 -- database's recorded version is lower than this one (never lower: see sync.ensure_schema).
 -- Bump schema_version on every change, and keep changes additive — machines still running an
 -- older ClaudeBrain keep pushing with the columns they know.
--- schema_version: 2
+-- schema_version: 3
 
 CREATE EXTENSION IF NOT EXISTS unaccent;
 
@@ -97,6 +97,20 @@ CREATE TABLE IF NOT EXISTS forgotten (
     session_id   text PRIMARY KEY,
     forgotten_at text NOT NULL
 );
+
+-- Whole transcripts, so `claude-brain resume` continues a session on another computer (v3).
+-- JSONL with secrets redacted, lzma-compressed (brain/carry.py). Owner only: never granted to
+-- brain_reader. A copy with fewer lines never replaces a longer one.
+CREATE TABLE IF NOT EXISTS transcripts (
+    session_id  text PRIMARY KEY,
+    host        text NOT NULL,
+    lines       integer NOT NULL,
+    bytes       bigint NOT NULL,  -- uncompressed size on the uploading computer
+    modified_at timestamptz NOT NULL,
+    uploaded_at timestamptz NOT NULL DEFAULT now(),
+    data        bytea NOT NULL
+);
+CREATE INDEX IF NOT EXISTS transcripts_modified ON transcripts (modified_at);
 
 -- Folder-name aliases shared by all machines (last write wins, merged by sync.py).
 CREATE TABLE IF NOT EXISTS aliases (

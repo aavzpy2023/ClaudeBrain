@@ -37,7 +37,8 @@ def commands(python: str, repo: Path, uv: str | None) -> dict:
     """Hooks use exec form (command + args, no shell) so the same entry works on every OS."""
     hook = _posix(repo / "brain" / "hook.py")
     # --sync is a no-op until NEON_URL is configured, so cloud can be switched on later.
-    stop_args = [hook, "--sync"] + (["--uv", _posix(uv)] if uv else [])
+    uv_args = ["--uv", _posix(uv)] if uv else []
+    stop_args = [hook, "--sync", *uv_args]
     background = {"type": "command", "command": _posix(python), "args": stop_args,
                   "timeout": 120, "async": True}
     return {
@@ -50,7 +51,8 @@ def commands(python: str, repo: Path, uv: str | None) -> dict:
         # Synchronous so its notice reaches the user; exits at once while the briefing is off.
         "stop_context": {"type": "command", "command": _posix(python),
                          "args": [_posix(repo / "brain" / "context.py"), "--stop-hook"], "timeout": 5},
-        "session_end": {"type": "command", "command": _posix(python), "args": [hook], "timeout": 120},
+        "session_end": {"type": "command", "command": _posix(python), "args": [hook, "--ended", *uv_args],
+                        "timeout": 120},
         "query": f"{shlex.quote(_posix(python))} {shlex.quote(_posix(repo / 'bin' / 'claude-brain'))}",
     }
 

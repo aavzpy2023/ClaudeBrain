@@ -263,6 +263,7 @@ def sync_forgotten(local: sqlite3.Connection, remote) -> int:
         remote.execute("DELETE FROM messages WHERE session_id = ANY(%s)", (pending,))
         remote.execute("DELETE FROM sessions WHERE session_id = ANY(%s)", (pending,))
         remote.execute("DELETE FROM digests WHERE scope = 'session' AND key = ANY(%s)", (pending,))
+        remote.execute("DELETE FROM transcripts WHERE session_id = ANY(%s)", (pending,))
         remote.commit()
         local.executemany("UPDATE forgotten SET synced = 1 WHERE session_id = ?", [(i,) for i in pending])
         local.commit()
@@ -274,6 +275,9 @@ def sync_forgotten(local: sqlite3.Connection, remote) -> int:
                            (arg, REDACTED, arg))
             remote.execute("UPDATE sessions SET title = replace(title, %s, %s) WHERE strpos(title, %s) > 0",
                            (arg, REDACTED, arg))
+            from brain.carry import forget_text
+
+            forget_text(local, remote, arg)
         elif op == "project_digests":
             remote.execute("DELETE FROM digests WHERE scope = 'project' AND key = %s", (arg,))
         remote.commit()
@@ -295,6 +299,10 @@ def remote_status(remote) -> list[str]:
     lines = [f"schema     v{found} in Neon, v{local} here{note}"]
     messages = remote.execute("SELECT COUNT(*) FROM messages").fetchone()[0]
     lines.append(f"stored     {messages} messages")
+    if found >= 3:
+        from brain.carry import transcript_summary
+
+        lines.append(transcript_summary(remote))
     synced = {}
     if found == 0:
         lines.append("connector  set up before 0.14 (password not managed here)")
@@ -366,7 +374,12 @@ def push_sessions(local: sqlite3.Connection, remote) -> None:
                  host = excluded.host
                WHERE (s.project, s.title, s.last_ts, s.msg_count, s.repo, s.host)
                      IS DISTINCT FROM (excluded.project, excluded.title, excluded.last_ts,
-                                       excluded.msg_count, excluded.repo, excluded.host)""",
+                                       excluded.msg_count, excluded.repo, excluded.host)
+                 -- A session resumed on another computer is archived on both: the one with
+                 -- the newer copy owns it, and a tie keeps the current owner (no flip-flop).
+                 AND (s.last_ts IS NULL OR excluded.last_ts > s.last_ts
+                      OR (excluded.last_ts = s.last_ts AND excluded.host = s.host)
+                      OR s.host IS NULL)""",
             [tuple(r) for r in rows],
         )
     remote.commit()
@@ -470,6 +483,10 @@ def main(argv=None) -> None:
     parser.add_argument("--claude-ai", action="store_true",
                         help="print the claude.ai connector setup for your Neon project and exit")
     parser.add_argument("--project-id", help="Neon project id (default: NEON_PROJECT_ID)")
+    parser.add_argument("--ended", metavar="SESSION_ID",
+                        help="that session just ended: upload its transcript now, without waiting for it to idle")
+    parser.add_argument("--transcript-days", metavar="all|off|N",
+                        help="how long the cloud keeps whole transcripts (shared by every computer)")
     parser.add_argument("--quiet", action="store_true")
     args = parser.parse_args(argv)
 
@@ -519,6 +536,14 @@ def main(argv=None) -> None:
         elif args.setup:
             say("read-only role already has its password — left alone, so the claude.ai connector "
                 "keeps working")
+        from brain import carry
+
+        if args.transcript_days:
+            try:
+                print(carry.set_days(remote, args.transcript_days))
+            except ValueError as exc:
+                sys.exit(f"error: {exc}")
+            return
         local = connect()
         sync_forgotten(local, remote)  # first, so nothing forgotten is pushed again
         sync_aliases(local, remote)  # before sessions, so relabelled projects go up in this run
@@ -526,9 +551,11 @@ def main(argv=None) -> None:
         push_sessions(local, remote)
         digests = push_digests(local, remote)
         pulled = pull_digests(local, remote)
+        transcripts = carry.push_transcripts(local, remote, ended=args.ended)
         record_sync(remote)
         local.close()
-    say(f"synced {sent} message(s), {digests} digest(s) up, {pulled} down in {time.monotonic() - started:.1f}s")
+    say(f"synced {sent} message(s), {digests} digest(s) up, {pulled} down, {transcripts} transcript(s) "
+        f"in {time.monotonic() - started:.1f}s")
     if args.setup:
         say("next: `claude-brain cloud instructions` — add the connector and the project on claude.ai"
             if first_time else "claude.ai needs nothing more: its connector reads this same database")

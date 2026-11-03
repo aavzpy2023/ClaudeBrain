@@ -380,6 +380,13 @@ mirror, so claude.ai sees the union of all of them.
   relabels the work PC's sessions on its next sync — and vice versa.
 - A *session* belongs to one machine (Claude Code gives each conversation its own id); it's the
   *project* that collects sessions from every computer.
+- **Continue a session on another computer.** When a session ends (or after 30 min idle and
+  the next sync), its whole transcript goes up to Neon once: secrets redacted, lzma (~5× smaller;
+  400 MB of transcripts ≈ 75 MB). Elsewhere, `claude-brain resume` lists the latest sessions by
+  title, `claude-brain resume <title words | id>` brings one into the matching project folder
+  and resumes it; when you come back, the longer copy wins. Name a session with `/rename` to
+  find it easily. `claude-brain cloud transcripts 7|14|30|all|off` sets how long the cloud
+  keeps them (one setting for all computers; default `all`).
 - With the cloud on, Claude Code on **any** machine searches the union too: read commands go to
   Neon and tag every session with its `@host` (so Claude knows where it can be resumed), falling
   back to the local archive when offline. `--local` limits a command to this machine.
@@ -662,6 +669,7 @@ claude-brain import ~/Downloads             # import; only the export's zips are
 | Situation | What happens |
 |---|---|
 | Original `.jsonl` still on disk | Full-fidelity native resume: `cd "<project folder>" && claude --resume <session-id>` (in VS Code: open the folder, pick it from session history). |
+| Started on another computer (cloud on) | `claude-brain resume <title words>` finds it by name, brings its whole transcript from Neon into this computer's project folder and runs `claude --resume` there. |
 | Transcript already deleted | Claude continues **from the archive**: reads the condensed session plus its compaction summaries, restates where things stood, and carries on. |
 
 ---
@@ -712,6 +720,7 @@ brain/
   db.py        schema, connection, project naming rules
   ingest.py    incremental JSONL → SQLite archiver
   hook.py      what the hooks run: ingest, then sync; logs errors, never fails
+  carry.py     whole transcripts through Neon: upload on session end, `resume` anywhere
   context.py   optional continuity: briefing, /clear handoff, size heads-up (claude-brain context)
   blame.py     claude-brain blame: sessions that changed a file, why, and commits
   stats.py     claude-brain stats: volume, rhythm, streaks, projects, tools
@@ -866,6 +875,18 @@ repo (same remote) or the same aliased folder end up under one project name.
 - [x] Git-aware projects: same remote = same project, on any machine and in any subfolder
 
 ## 📜 Changelog
+
+### 0.25.0
+- **Continue a session on another computer**: `claude-brain resume [<title words | id>]` lists the
+  latest sessions of every computer by name, brings the chosen one's whole transcript from Neon
+  into this computer's project folder and runs `claude --resume` there. Transcripts go up once, when
+  a session ends (SessionEnd hook, in the background) or after 30 min idle — secrets redacted, lzma
+  (~5× smaller), in an owner-only table the claude.ai connector can't read. The longer copy always
+  wins, so coming back never rolls a session back. `claude-brain cloud transcripts 7|14|30|all|off`
+  sets how long the cloud keeps them (shared, default `all`). Cloud schema v3.
+- A session archived on two computers stays with the one holding the newer copy instead of
+  switching host on every sync.
+- `web`: a Digests tab with the saved summaries, one folder per project, latest version first.
 
 ### 0.24.0
 - **`claude-brain tokens`**: token usage recorded from the transcripts (one row per reply — Claude Code

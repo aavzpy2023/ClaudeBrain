@@ -27,7 +27,8 @@ def test_hooks_use_exec_form_without_shell():
     assert cmds["stop"]["args"] == ["/home/u/My Code/ClaudeBrain/brain/hook.py", "--sync", "--uv", "/usr/bin/uv"]
     assert cmds["stop"]["async"] is True
     assert cmds["session_start"] == cmds["stop"]
-    assert cmds["session_end"]["args"] == ["/home/u/My Code/ClaudeBrain/brain/hook.py"]
+    assert cmds["session_end"]["args"] == ["/home/u/My Code/ClaudeBrain/brain/hook.py", "--ended", "--uv",
+                                          "/usr/bin/uv"]
     assert _cmds(uv=None)["stop"]["args"] == ["/home/u/My Code/ClaudeBrain/brain/hook.py", "--sync"]
     assert cmds["query"] == "/usr/bin/python3 '/home/u/My Code/ClaudeBrain/bin/claude-brain'"
 

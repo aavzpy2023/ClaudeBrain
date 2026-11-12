@@ -3,7 +3,7 @@
 -- database's recorded version is lower than this one (never lower: see sync.ensure_schema).
 -- Bump schema_version on every change, and keep changes additive — machines still running an
 -- older ClaudeBrain keep pushing with the columns they know.
--- schema_version: 3
+-- schema_version: 5
 
 CREATE EXTENSION IF NOT EXISTS unaccent;
 
@@ -111,6 +111,42 @@ CREATE TABLE IF NOT EXISTS transcripts (
     data        bytea NOT NULL
 );
 CREATE INDEX IF NOT EXISTS transcripts_modified ON transcripts (modified_at);
+
+-- Tasks deferred to a later session (v4), shared by all machines (last updated_at wins, merged
+-- by sync.py). Status changes in place: nothing is deleted, so there are no tombstones.
+CREATE TABLE IF NOT EXISTS pending (
+    id              text PRIMARY KEY,
+    project         text NOT NULL,
+    title           text NOT NULL,
+    brief           text NOT NULL DEFAULT '',
+    status          text NOT NULL,
+    priority        integer NOT NULL DEFAULT 2,
+    waiting_on      text NOT NULL DEFAULT '',
+    source          text NOT NULL DEFAULT 'manual',
+    session_created text,
+    session_done    text,
+    host            text,
+    created_at      text NOT NULL,
+    updated_at      text NOT NULL
+);
+CREATE INDEX IF NOT EXISTS pending_project ON pending (project, status);
+
+-- The user's own skills (~/.claude/skills/<name>), one row per pushed version (v5): an lzma tar of
+-- the folder, NULL data for a deletion. Append-only, so every version stays for rollback. Written
+-- and read only by `claude-brain skills` (brain/skillsync.py), never by the sync. Owner only: a
+-- skill is instructions Claude follows, so the read-only connector gets no grant.
+CREATE TABLE IF NOT EXISTS skills (
+    name       text NOT NULL,
+    version    integer NOT NULL,
+    sha256     text NOT NULL,  -- of names + contents + executable bits, not of data
+    files      integer NOT NULL,
+    bytes      bigint NOT NULL,  -- uncompressed
+    deleted    boolean NOT NULL DEFAULT false,
+    host       text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    data       bytea,
+    PRIMARY KEY (name, version)
+);
 
 -- Folder-name aliases shared by all machines (last write wins, merged by sync.py).
 CREATE TABLE IF NOT EXISTS aliases (
@@ -262,6 +298,6 @@ BEGIN
     END IF;
 END $$;
 GRANT USAGE ON SCHEMA public TO brain_reader;
-GRANT SELECT ON sessions, messages, digests, aliases TO brain_reader;
+GRANT SELECT ON sessions, messages, digests, aliases, pending TO brain_reader;
 -- Lets the owner connection switch to brain_reader (SET ROLE) without inheriting anything.
 GRANT brain_reader TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;

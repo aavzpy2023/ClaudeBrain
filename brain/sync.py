@@ -435,6 +435,43 @@ def pull_digests(local: sqlite3.Connection, remote) -> int:
     return len(rows)
 
 
+def sync_pending(local: sqlite3.Connection, remote) -> tuple[int, int]:
+    """Share pending tasks between machines, last `updated_at` wins per task; returns (up, down).
+    Titles and briefs are redacted on the way up, like every other text that leaves this machine."""
+    from brain.pending import COLUMNS, merge_rows
+
+    cols = ", ".join(COLUMNS)
+    try:
+        remote_rows = {r[0]: dict(zip(COLUMNS, r)) for r in remote.execute(f"SELECT {cols} FROM pending")}
+    except Exception as exc:
+        import psycopg
+
+        if not isinstance(exc, psycopg.errors.UndefinedTable):
+            raise
+        remote.rollback()  # mirror predates v4; `sync.py --init` adds the table
+        return 0, 0
+    local_rows = {r["id"]: {c: r[c] for c in COLUMNS} for r in local.execute(f"SELECT {cols} FROM pending")}
+    to_local, to_remote = merge_rows(local_rows, remote_rows)
+
+    if to_remote:
+        updates = ", ".join(f"{c} = excluded.{c}" for c in COLUMNS[1:])
+        with remote.cursor() as cur:
+            cur.executemany(
+                f"""INSERT INTO pending ({cols}) VALUES ({", ".join(["%s"] * len(COLUMNS))})
+                    ON CONFLICT (id) DO UPDATE SET {updates} WHERE excluded.updated_at > pending.updated_at""",
+                [tuple(redact(v) if c in ("title", "brief", "waiting_on") and v else v for c, v in row.items())
+                 for row in to_remote.values()],
+            )
+        remote.commit()
+    if to_local:
+        local.executemany(
+            f"INSERT OR REPLACE INTO pending ({cols}) VALUES ({', '.join('?' * len(COLUMNS))})",
+            [tuple(row[c] for c in COLUMNS) for row in to_local.values()],
+        )
+        local.commit()
+    return len(to_remote), len(to_local)
+
+
 def sync_aliases(local: sqlite3.Connection, remote) -> int:
     """Share folder aliases between machines; returns local sessions relabelled."""
     import psycopg
@@ -551,11 +588,14 @@ def main(argv=None) -> None:
         push_sessions(local, remote)
         digests = push_digests(local, remote)
         pulled = pull_digests(local, remote)
+        pending_up, pending_down = sync_pending(local, remote)
         transcripts = carry.push_transcripts(local, remote, ended=args.ended)
         record_sync(remote)
         local.close()
     say(f"synced {sent} message(s), {digests} digest(s) up, {pulled} down, {transcripts} transcript(s) "
         f"in {time.monotonic() - started:.1f}s")
+    if pending_up or pending_down:
+        say(f"pending tasks: {pending_up} up, {pending_down} down")
     if args.setup:
         say("next: `claude-brain cloud instructions` — add the connector and the project on claude.ai"
             if first_time else "claude.ai needs nothing more: its connector reads this same database")

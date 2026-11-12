@@ -111,6 +111,34 @@ CREATE TABLE IF NOT EXISTS forgotten (
     synced       INTEGER NOT NULL DEFAULT 0
 );
 
+-- Tasks deferred to a later session (brain/pending.py). id is a uuid, so computers never collide;
+-- status changes in place and sync keeps the row with the newer updated_at.
+CREATE TABLE IF NOT EXISTS pending (
+    id              TEXT PRIMARY KEY,
+    project         TEXT NOT NULL,
+    title           TEXT NOT NULL,
+    brief           TEXT NOT NULL DEFAULT '',
+    status          TEXT NOT NULL CHECK (status IN ('open', 'blocked', 'in_progress', 'done', 'dropped')),
+    priority        INTEGER NOT NULL DEFAULT 2,
+    waiting_on      TEXT NOT NULL DEFAULT '',
+    source          TEXT NOT NULL DEFAULT 'manual',
+    session_created TEXT,
+    session_done    TEXT,
+    host            TEXT,
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS pending_project ON pending(project, status);
+
+-- The version of each skill this computer last pushed or pulled (brain/skillsync.py): comparing it
+-- with the folder and the cloud's newest tells edits made here from edits made elsewhere.
+CREATE TABLE IF NOT EXISTS skill_sync (
+    name      TEXT PRIMARY KEY,
+    version   INTEGER NOT NULL,
+    sha256    TEXT NOT NULL,
+    synced_at TEXT NOT NULL
+);
+
 -- Cloud work `forget` leaves for the next sync: ('redact', text) or ('project_digests', name).
 CREATE TABLE IF NOT EXISTS pending_remote (
     op  TEXT NOT NULL,

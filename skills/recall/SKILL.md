@@ -1,5 +1,5 @@
 ---
-description: Search and recall the user's past Claude Code sessions (CLI, VS Code, Desktop) and imported claude.ai chats, archived in a local SQLite database. Use when the user, in any language, refers to earlier work or asks to recall, resume, summarize or report on something from previous sessions or a project's history — e.g. "what did we do in…?", "how did I fix…?", "what did we decide about…?", "search my history", "in an earlier session…", "pick up where we left off on…", "write a report/document/summary of project X", "which sessions do I have in X?" (often written "sections"/"secciones"), "why is this file/code like this?", "who changed X and why?" — or when another task needs a project's past decisions as context.
+description: Search and recall the user's past Claude Code sessions (CLI, VS Code, Desktop) and imported claude.ai chats, archived in a local SQLite database. Use when the user, in any language, refers to earlier work or asks to recall, resume, summarize or report on something from previous sessions or a project's history — e.g. "what did we do in…?", "how did I fix…?", "what did we decide about…?", "search my history", "in an earlier session…", "pick up where we left off on…", "write a report/document/summary of project X", "which sessions do I have in X?" (often written "sections"/"secciones"), "why is this file/code like this?", "who changed X and why?" — or when another task needs a project's past decisions as context. Also for the shared list of pending tasks: "what is pending?", "what was left to do?", "note this for later", "add it to the pending list" (Spanish: "qué tengo pendiente", "qué quedó por hacer", "anota esto para después"). And for sharing the user's own skills between computers: "upload/push my skill X", "pull my skills", "sync my skills" (Spanish: "sube la skill X", "baja mis skills").
 allowed-tools: Bash(claude-brain *)
 ---
 
@@ -44,6 +44,9 @@ and `MLvsGNN` are both `mlvsgnn`. Partial names work (`gnn`).
 | Forget sessions or a leaked secret | `B forget session <id>… \| project P \| text "<string>"` — a dry run; see the rule below |
 | Why a file is the way it is | `B blame <path> [--project P] [--limit N]` — sessions that changed it (edits and shell commands), the user's request before each change, and the commits made then; run it from the project folder |
 | Cache a distilled summary | `B save-digest project P <<'EOF'` … `EOF` (or `session <id>`) |
+| What is pending / left to do / deferred | `B pending list [--project P \| --all-projects] [--blocked]`, then `B pending show <id>` — the shared task list, not a history search |
+| Register a task you set aside, or close one | `B pending add --title "…" --brief "goal; files; decisions made; done when…" [--waiting-on "…"] [--priority 1-3]`; `B pending done\|drop <id>` |
+| Share the user's own skills (`~/.claude/skills`) with their other computers | `B skills` (status), `B skills push <name>`, `B skills pull <name>` (dry run + diff), `B skills diff\|log <name>` — needs the cloud mirror; see the rule below |
 | Group/rename projects | `B alias <folder name, git remote or path> <name>` — applies at any depth, on every machine (synced); no args lists aliases |
 | Import claude.ai chats | `B import <export folder or zip> [--inspect]` (the user downloads the export first) |
 | Export to Markdown/Obsidian | `B export <project> \| --all --out <folder>` — the user picks the folder (e.g. their vault); secrets redacted unless `--no-redact` |
@@ -115,6 +118,9 @@ and the decision, not just the diff.
   and add `--yes` only after they confirm. Never add `--transcripts` unless they ask to delete
   Claude Code's own files too. For a leaked secret, also remind them to rotate it: forgetting
   it here doesn't un-leak it.
+- `skills pull` and `skills rm` change what Claude reads in every later session. Run them without
+  `--yes` first, show the user the diff, and add `--yes` only after they confirm. Never add `--force`
+  or `--allow-secrets` on your own: say what the refusal means and let the user decide.
 - If `projects` shows one generic folder name (`tarea1`, `sections`) holding unrelated work, or
   a subfolder split from its parent, propose an `alias` to the user instead of mixing them.
 - The current session is only archived when it ends; for "what did we just do", use this

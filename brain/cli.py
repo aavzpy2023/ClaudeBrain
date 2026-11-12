@@ -33,6 +33,20 @@ Recall (local):
                                   continue a session by name, from any computer (the cloud brings
                                   its transcript here); no words: the latest sessions
 
+Pending tasks (deferred work that survives closing a session; shared by every computer):
+  pending add --title T --brief B [--project P] [--priority 1-3] [--waiting-on W]
+  pending list [--project P | --all-projects] [--blocked] [--all]
+  pending show|start|done|drop|reopen <id>   start opens a fresh Claude session on that task
+  pending edit <id> [--title T] [--brief B] [--priority N] [--waiting-on W]
+  pending on | off | status       SessionStart note + rule telling Claude to register deferred tasks
+
+Skills (your own ~/.claude/skills, shared by every computer through the cloud; never automatic):
+  skills [status]                 each skill here and in the cloud, and what to do with it
+  skills push <name>… | --all     upload a new version (refused on a conflict or a likely secret)
+  skills pull <name>… | --all [--yes] [--version N]
+                                  dry run with the diff; --yes writes it, backing up the old folder
+  skills diff | log | rm <name>   compare with the cloud, list its versions, delete everywhere
+
 Archive:
   forget session <id>… | project <name> | text "<leaked string>"  [--yes] [--transcripts]
                                   remove sessions or a string here and in the cloud (dry run
@@ -174,6 +188,19 @@ def resume(args: list[str]) -> None:
         sys.exit(130)
 
 
+def skills(args: list[str]) -> None:
+    from brain import skillsync
+
+    uv = sync.find_uv()
+    if not sync.neon_url() or not uv or {"-h", "--help"} & set(args):
+        skillsync.main(args)  # help, or the explanation of what is missing
+        return
+    try:
+        sys.exit(subprocess.call(sync.uv_script(uv, Path(skillsync.__file__).resolve(), *args)))
+    except KeyboardInterrupt:
+        sys.exit(130)
+
+
 def _retention_days() -> int | None:
     settings = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "settings.json"
     try:
@@ -204,6 +231,16 @@ def status() -> None:
 
     count = context.configured_count()
     print(f"briefing   {f'on, latest {count} session(s)' if count else 'off (optional: claude-brain context on)'}")
+    from brain import pending
+
+    waiting = conn.execute("SELECT COUNT(*) FROM pending WHERE status IN ('open', 'in_progress')").fetchone()[0]
+    print(f"pending    {waiting} task(s) open; note in new sessions "
+          f"{'on' if pending.enabled() else 'off (optional: claude-brain pending on)'}")
+    from brain import skillsync
+
+    mine, changed = skillsync.local_summary(conn)
+    print(f"skills     {mine} in {skillsync.skills_root()}"
+          + (f", {changed} new or changed since the last push/pull (claude-brain skills)" if changed else ""))
     mcp_on = mcp_setup.SERVER_NAME in mcp_setup._load(mcp_setup.desktop_config_path()).get("mcpServers", {})
     print(f"mcp        {'on in Claude Desktop' if mcp_on else 'off (optional: claude-brain mcp enable)'}")
 
@@ -249,6 +286,10 @@ def main(argv=None) -> None:
         from brain import context
 
         context.main(rest)
+    elif command == "pending":
+        from brain import pending
+
+        pending.main(rest)
     elif command == "mcp":
         from brain import mcp_setup
 
@@ -259,6 +300,8 @@ def main(argv=None) -> None:
         cloud(["sync", *rest])
     elif command == "resume":
         resume(rest)
+    elif command == "skills":
+        skills(rest)
     else:
         sys.exit(f"unknown command {command!r}\n\n{USAGE}")
 

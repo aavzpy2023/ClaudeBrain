@@ -184,6 +184,7 @@ def page(title: str, body: str, src: str, cloud: bool, q: str = "") -> str:
             f"<title>{e(title)} · ClaudeBrain</title><style>{CSS}</style></head><body><main>"
             f"<header><a class=home href='{link('/', src)}'>🧠 ClaudeBrain</a>"
             f"<a href='{link('/digests', src)}'>📝 Digests</a>"
+            f"<a href='{link('/pending', src)}'>✅ Pending</a>"
             f"<form class=search action='/search'><input type=hidden name=src value='{e(src)}'>"
             f"<input type=search name=q value='{e(q)}' placeholder='Search every conversation…' "
             f"aria-label=Search><button>Search</button></form>"
@@ -317,6 +318,48 @@ def digests_page(src: Source) -> tuple[str, str]:
                                                       "summary or report of a project and it will save one.</p>"))
 
 
+def pending_page(src: Source) -> tuple[str, str]:
+    """Tasks deferred to a later session, one folder per project: the ones to do now first, then
+    blocked, then closed (folded). Read-only like the rest: tasks change with `claude-brain pending`."""
+    from brain import pending
+
+    try:
+        rows = src.rows("SELECT id, project, title, brief, status, priority, waiting_on, source, created_at "
+                        "FROM pending ORDER BY priority, created_at")
+    except sqlite3.OperationalError:
+        rows = []  # a database from before pending tasks existed
+    order = {"in_progress": 0, "open": 1, "blocked": 2, "done": 3, "dropped": 4}
+    projects: dict[str, list] = {}
+    for r in sorted(rows, key=lambda r: order.get(r["status"], 9)):
+        projects.setdefault(r["project"], []).append(r)
+
+    def card(r) -> str:
+        wait = f"<br>⏳ waiting on {e(r['waiting_on'])}" if r["waiting_on"] else ""
+        auto = " · rescued automatically" if r["source"] == "auto" else ""
+        cmd = f"claude-brain pending start {r['id'][:8]}"
+        return (f"<div class=msg><div class=who><span><b>P{int(r['priority'])}</b> · {e(r['status'])} · "
+                f"{e(pending.age(r['created_at']))}{auto} · <code>{e(r['id'][:8])}</code></span></div>"
+                f"<div class=body><b>{e(r['title'])}</b>{wait}<br>{render_text(r['brief'] or '(no brief)')}"
+                f"<br><span class=meta>Start it: <code>{e(cmd)}</code></span></div></div>")
+
+    parts = []
+    for i, (name, tasks) in enumerate(sorted(projects.items(), key=lambda kv: min(order.get(t["status"], 9)
+                                                                                  for t in kv[1]))):
+        live = [t for t in tasks if t["status"] in ("in_progress", "open", "blocked")]
+        closed = [t for t in tasks if t["status"] in ("done", "dropped")]
+        folded = (f"<details class=tool><summary>{len(closed)} closed</summary>"
+                  f"{''.join(card(t) for t in closed)}</details>" if closed else "")
+        parts.append(f"<details class=folder{' open' if live and i < 3 else ''}><summary>📁 <b>{e(name)}</b> "
+                     f"<span class=meta>· {len(live)} to do</span></summary>"
+                     f"{''.join(card(t) for t in live)}{folded}</details>")
+    intro = ("<p class=meta>Work Claude set aside for a later session. Pick one and run its command in a "
+             "terminal: it opens a fresh session with the task's brief. Close tasks with "
+             "<code>claude-brain pending done|drop &lt;id&gt;</code>.</p>")
+    return "Pending", (f"<h1>Pending</h1>{intro}" + ("".join(parts) or "<p>Nothing pending. Turn on "
+                                                       "<code>claude-brain pending on</code> and Claude will "
+                                                       "register what it defers.</p>"))
+
+
 def search_page(src: Source, q: str) -> tuple[str, str]:
     rows = src.api.search(src.conn, q, limit=RESULTS, marks=(HIT_OPEN, HIT_CLOSE)) if q.strip() else []
     rows = [r for r in rows if r["role"] != "tool"]
@@ -442,6 +485,8 @@ def make_handler(path: Path, cloud: bool):
                     title, body = session_page(src, args.get("id", ""), args.get("order", "desc"))
                 elif url.path == "/digests":
                     title, body = digests_page(src)
+                elif url.path == "/pending":
+                    title, body = pending_page(src)
                 elif url.path == "/search":
                     title, body = search_page(src, q) if q else ("Your history", index_page(src))
                 else:

@@ -237,7 +237,10 @@ def compaction_note(conn, session_id: str, cwd: str) -> str | None:
 def hook_output(payload: dict, count: int) -> str | None:
     """The SessionStart hook's stdout (JSON with additionalContext), or None to stay silent."""
     source = payload.get("source", "startup")
-    if not count or source == "resume":
+    from brain import pending
+
+    notes = pending.enabled() and source in FRESH_SOURCES
+    if source == "resume" or not (count or notes):
         return None
     cwd = payload.get("cwd") or os.getcwd()
     if not db_path().is_file():
@@ -246,15 +249,18 @@ def hook_output(payload: dict, count: int) -> str | None:
     conn = connect()
     try:
         text = None
-        if source == "clear":
+        if count and source == "clear":
             left = previous_transcript(payload.get("transcript_path"), session_id)
             catch_up(conn, left)
             text = handoff(conn, left.stem, cwd) if left else None
-        elif source == "compact" and session_id:
+        elif count and source == "compact" and session_id:
             catch_up(conn, Path(payload["transcript_path"]) if payload.get("transcript_path") else None)
             text = compaction_note(conn, session_id, cwd)
-        if text is None and source in FRESH_SOURCES:
+        if count and text is None and source in FRESH_SOURCES:
             text = briefing(conn, cwd, count, session_id)
+        if notes:
+            tasks = pending.note(conn, project_of_cwd(conn, cwd))
+            text = f"{text}\n\n{tasks}" if text else tasks
     finally:
         conn.close()
     if not text:
@@ -266,8 +272,6 @@ def hook_output(payload: dict, count: int) -> str | None:
 def run_hook() -> None:
     try:
         count = configured_count()
-        if not count:
-            return  # the common case: off, nothing read
         out = hook_output(json.loads(sys.stdin.read() or "{}"), count)
         if out:
             print(out)

@@ -112,6 +112,8 @@ record.
 | ☁️ **Ask from your phone** | Optional mirror to Neon Postgres, queried from claude.ai (web, mobile, Desktop chat) through Neon's official connector — read-only, secrets redacted. |
 | 📓 **Markdown / Obsidian export** | `claude-brain export <project>` writes a note per session (with Obsidian properties) plus a project index — readable, greppable, versionable. Secrets redacted by default. |
 | 🧭 **Session continuity, opt-in** | `claude-brain context on`: each new session starts with the project's digest (up to ~750 tokens) and a 3-line list of your latest sessions there; after `/clear`, a handoff card of the session you just left; after a compaction, a pointer to the verbatim transcript; and a heads-up when a conversation passes 120k tokens. So starting fresh costs you nothing. Local, no network, off by default. |
+| ✅ **Pending tasks that outlive the session** | `claude-brain pending on` tells Claude to register whatever it defers (`pending add`, with a self-contained brief), so it survives closing the session and syncs to every computer. See them in the web **Pending** tab or with `pending list`, then `pending start <id>` opens a fresh, short Claude session on one task with its brief as the first prompt — a cheap cold start instead of one ever-longer conversation. Blocked tasks (`--waiting-on`) and priorities (P1–P3) keep the list honest. |
+| 🧰 **Your skills on every computer** | `claude-brain skills push <name>` uploads a skill from `~/.claude/skills`; `skills pull <name>` shows the diff on another computer and writes it with `--yes`, backing up what it replaces. Every version is kept (rollback), conflicts are caught, likely secrets are refused, and nothing moves on its own. |
 | 🔌 **MCP server, opt-in** | `claude-brain mcp enable` exposes the archive to Claude Desktop (and, by snippet, Cursor, Codex, Gemini CLI…) as seven read-only tools; off by default, one command to turn off. |
 | 📴 **Offline-first** | The local SQLite is the source of truth; sync just catches up whenever there is internet. |
 
@@ -171,6 +173,7 @@ erDiagram
     PROJECT ||--o{ DIGEST : "summarized by"
     SESSION ||--o{ DIGEST : "summarized by"
     ALIAS }o--|| PROJECT : "renames"
+    PROJECT ||--o{ PENDING : "deferred work"
 
     SESSION {
         text session_id PK
@@ -195,6 +198,15 @@ erDiagram
         text role "user | assistant | summary | tool"
         int  is_sidechain
         text text "FTS5-indexed"
+    }
+    PENDING {
+        text id PK "uuid"
+        text project
+        text title
+        text brief "self-contained: what a fresh session reads"
+        text status "open | blocked | in_progress | done | dropped"
+        int  priority "1 high .. 3 low"
+        text updated_at "last write wins across machines"
     }
     DIGEST {
         int  id PK
@@ -664,6 +676,67 @@ claude-brain import ~/Downloads             # import; only the export's zips are
 - After importing you can delete the downloaded files — especially `light_metadata` (login
   history) and the manifest (download links).
 
+### Pending tasks (`pending`)
+
+Work that Claude sets aside ("fix the abstract once the run finishes", "declare the methods flow",
+"redo figure 3") normally lives only in that conversation and dies with it. `pending` keeps it in the
+archive, shared by every computer through Neon.
+
+```
+claude-brain pending on                  # new sessions get the project's count + the rule for registering (~130 tokens)
+claude-brain pending add --title "Rewrite the abstract" --priority 1 \
+    --brief "≤250 words, main result first; paper/main.tex; numbers from table 2; done when word count and figures match"
+claude-brain pending add --title "Update table 2" --waiting-on "ablation run"   # blocked until you clear it
+claude-brain pending list [--project P | --all-projects] [--blocked] [--all]
+claude-brain pending start <id>          # fresh session in that project's folder, brief as the first prompt
+claude-brain pending done|drop|reopen <id>
+claude-brain pending edit <id> [--title …] [--brief …] [--priority 1-3] [--waiting-on ""]
+```
+
+- **The brief is what saves tokens.** A fresh session starts from it alone, so it must hold the goal, the
+  files or sections, the decisions already made and what "done" means (up to 1500 characters).
+- Claude registers tasks itself once `pending on` is set; it is told to register only what it will not finish
+  in the same turn. A task with the same title in the same project is not registered twice.
+- The web has a **✅ Pending** tab (one folder per project, closed tasks folded). It is read-only: change tasks
+  with the commands above, and it shows the `pending start` command to copy.
+- `pending on|off` only controls the note at session start; the commands always work. Tasks sync with the other
+  computers on every sync (last change wins per task); titles and briefs are redacted on the way up.
+- There is no separate upload or download: tasks travel with the regular sync, which runs after every Claude
+  reply and in the background when a session starts. To see another computer's latest tasks right away, run
+  `claude-brain sync` and then `pending list` (the list reads this computer's copy; the sync prints
+  `pending tasks: N up, M down` when something moved). Syncing needs the cloud mirror, not `pending on`.
+
+### Sharing your skills between computers (`skills`)
+
+Claude Code reads your own skills from `~/.claude/skills/<name>/`. `skills` carries those folders between
+computers through your Neon database: it never runs on its own, because a skill is instructions Claude follows
+with your permissions.
+
+```
+claude-brain skills                       # each skill here and in the cloud: same, changed here, cloud newer, conflict…
+claude-brain skills push paper-review     # upload a new version (or: push --all, for everything new or changed here)
+claude-brain skills pull paper-review     # on the other computer: dry run, prints the diff
+claude-brain skills pull paper-review --yes   # write it; the folder it replaces is backed up first
+claude-brain skills diff paper-review     # this copy against the cloud's
+claude-brain skills log paper-review      # every version the cloud keeps
+claude-brain skills pull paper-review --version 2 --yes   # roll back here (then push --force to make it the newest)
+claude-brain skills rm paper-review --yes # delete everywhere: the other computers remove it on their next pull
+```
+
+- **Versions, not overwrites.** Each push adds a version (an lzma tar of the folder, executable bits kept), so
+  history and rollback come free. A deletion is a version too.
+- **Conflicts are caught.** Each computer remembers the version it last pushed or pulled. Editing the same skill
+  on two computers is reported as a conflict, and neither push nor pull overwrites anything without `--force`.
+- **Pull is a dry run until `--yes`.** It prints what would change, new files in full, and backs up the old
+  folder to `~/.local/share/claude-brain/skill-backups/` before writing. Sessions started afterwards see it.
+- **No secrets in the cloud.** A push is refused when a file looks like it holds a key or a token (the same
+  patterns the sync redacts); read it from an environment variable instead, or `--allow-secrets` if it is not one.
+- **Scope.** Only `~/.claude/skills` (or `$CLAUDE_CONFIG_DIR/skills`). Project skills travel with their repo,
+  plugin skills with their plugin. Caches (`__pycache__`, `.venv`, `node_modules`) and links are left out, and a
+  skill folder that is itself a link is never replaced. Limit: 5 MB per skill.
+- The claude.ai connector cannot read the skills table, and `claude-brain status` counts the skills changed here
+  since their last push or pull.
+
 ### Resuming an old conversation
 
 | Situation | What happens |
@@ -721,6 +794,8 @@ brain/
   ingest.py    incremental JSONL → SQLite archiver
   hook.py      what the hooks run: ingest, then sync; logs errors, never fails
   carry.py     whole transcripts through Neon: upload on session end, `resume` anywhere
+  pending.py   claude-brain pending: deferred tasks, the SessionStart note, `start`
+  skillsync.py claude-brain skills: your ~/.claude/skills through Neon, versioned, explicit push/pull
   context.py   optional continuity: briefing, /clear handoff, size heads-up (claude-brain context)
   blame.py     claude-brain blame: sessions that changed a file, why, and commits
   stats.py     claude-brain stats: volume, rhythm, streaks, projects, tools
@@ -870,11 +945,30 @@ repo (same remote) or the same aliased folder end up under one project name.
 - [x] Handoff card after `/clear`, transcript pointer after a compaction, context-size heads-up
 - [ ] Session briefing: also the digest's open items, when one exists
 - [x] Several computers feeding one cloud mirror
+- [x] Pending tasks shared between computers, started as fresh short sessions
+- [ ] `web`: close and edit pending tasks from the browser (today: CLI only)
+- [x] Your own skills on every computer: versioned push/pull through Neon
+- [ ] `web`: a Skills tab (versions and diffs)
 - [x] Share aliases across machines through Neon
 - [x] Windows support (exec-form hooks, both path styles) — awaiting a real-machine test
 - [x] Git-aware projects: same remote = same project, on any machine and in any subfolder
 
 ## 📜 Changelog
+
+### 0.26.0
+- **Pending tasks that outlive the session**: `claude-brain pending add|list|show|start|done|drop|reopen|edit`.
+  Claude registers what it defers with a self-contained brief; `pending start <id>` opens a fresh Claude
+  session on one task with that brief as its first prompt. Tasks have a priority (P1–P3) and can be blocked
+  (`--waiting-on`). They sync between computers through Neon (last change wins per task) and the claude.ai
+  connector can read them.
+- `claude-brain pending on|off`: a SessionStart note with the project's open/blocked count and the rule for
+  registering deferred tasks. Independent of `context on`.
+- `web`: a Pending tab, one folder per project; `claude-brain status` shows the open count.
+- The recall skill answers "what is pending?" from the task list instead of searching the history.
+- **Your skills on every computer**: `claude-brain skills [status] | push | pull | diff | log | rm`. Versioned
+  (append-only, rollback with `pull --version`), conflicts detected per computer, pull is a dry run with the
+  diff until `--yes` and backs up the folder it replaces, likely secrets refused. Never automatic.
+- Cloud schema v5 (tables `pending` and `skills`), applied automatically on the next sync.
 
 ### 0.25.0
 - **Continue a session on another computer**: `claude-brain resume [<title words | id>]` lists the

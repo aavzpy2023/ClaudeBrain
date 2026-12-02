@@ -243,7 +243,8 @@ That's it — **everything runs locally**:
   backfills the history Claude Code still has on disk (all projects at once), so your archive is
   ready before your first question and nothing waits for you to open a project.
 - Ask about past work and the `/brain:recall` skill answers; the `claude-brain` command is on
-  Claude's PATH while the plugin is enabled.
+  Claude's PATH while the plugin is enabled (for your own terminal, see
+  [below](#claude-brain-in-your-own-terminal)).
 - The database lives in `~/.local/share/claude-brain/brain.db`, outside the plugin, so updates
   and uninstalls never touch it.
 
@@ -302,6 +303,28 @@ through its Bash tool (Git Bash), hence the forward-slash paths in the skill. Wi
 not yet tested on a real machine.
 
 </details>
+
+### `claude-brain` in your own terminal
+
+Neither install puts `claude-brain` on **your** shell's PATH: the plugin adds it to Claude's
+PATH only, and the manual installer doesn't touch it. Typing `claude-brain …` in a terminal
+gives `command not found` until you link it once, from a clone (the plugin's own folder changes
+with every version, so a link to it breaks on the next update):
+
+```bash
+# Linux / macOS (~/.local/bin must be on your PATH)
+mkdir -p ~/.local/bin
+ln -s ~/Projects/ClaudeBrain/bin/claude-brain ~/.local/bin/claude-brain
+claude-brain context preview    # check
+```
+
+On Windows, save a `claude-brain.cmd` in any folder on your PATH:
+
+```bat
+@py -3 "%USERPROFILE%\Projects\ClaudeBrain\bin\claude-brain" %*
+```
+
+Without the link, call it by its full path: `python3 ~/Projects/ClaudeBrain/bin/claude-brain …`.
 
 ### ☁️ Cloud mirror + claude.ai access (optional)
 
@@ -427,8 +450,8 @@ document you asked for, or gives you the exact command to resume.
 
 ### Or use the CLI directly
 
-`claude-brain` is on Claude's PATH with the plugin; in your own terminal call
-`<plugin or clone folder>/bin/claude-brain`, or put that folder on your PATH.
+`claude-brain` is on Claude's PATH with the plugin; to use it in your own terminal, link it
+once as shown in [`claude-brain` in your own terminal](#claude-brain-in-your-own-terminal).
 
 ```bash
 Q=claude-brain

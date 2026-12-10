@@ -139,6 +139,14 @@ CREATE TABLE IF NOT EXISTS skill_sync (
     synced_at TEXT NOT NULL
 );
 
+-- Same for the shared config items, `settings` and `claude-md` (brain/configsync.py).
+CREATE TABLE IF NOT EXISTS config_sync (
+    name      TEXT PRIMARY KEY,
+    version   INTEGER NOT NULL,
+    sha256    TEXT NOT NULL,
+    synced_at TEXT NOT NULL
+);
+
 -- Cloud work `forget` leaves for the next sync: ('redact', text) or ('project_digests', name).
 CREATE TABLE IF NOT EXISTS pending_remote (
     op  TEXT NOT NULL,

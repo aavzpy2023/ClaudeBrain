@@ -47,6 +47,13 @@ Skills (your own ~/.claude/skills, shared by every computer through the cloud; n
                                   dry run with the diff; --yes writes it, backing up the old folder
   skills diff | log | rm <name>   compare with the cloud, list its versions, delete everywhere
 
+Config (~/.claude/CLAUDE.md whole, and the keys of settings.json every computer shares; never automatic):
+  config [status]                 each item (settings, claude-md) here and in the cloud
+  config push | pull [item…] [--yes] [--version N]
+                                  same rules as skills; pull writes only the shared keys of settings.json
+  config diff | log <item>        compare with the cloud, list its versions
+  config auto on | off            the hooks' sync moves them when only one side changed; conflicts wait for you
+
 Archive:
   forget session <id>… | project <name> | text "<leaked string>"  [--yes] [--transcripts]
                                   remove sessions or a string here and in the cloud (dry run
@@ -188,15 +195,14 @@ def resume(args: list[str]) -> None:
         sys.exit(130)
 
 
-def skills(args: list[str]) -> None:
-    from brain import skillsync
-
+def cloud_tool(module, args: list[str]) -> None:
+    """Run `skills` or `config` (a module with main()) under uv, which brings psycopg."""
     uv = sync.find_uv()
-    if not sync.neon_url() or not uv or {"-h", "--help"} & set(args):
-        skillsync.main(args)  # help, or the explanation of what is missing
+    if not sync.neon_url() or not uv or {"-h", "--help"} & set(args) or args[:1] == ["auto"]:
+        module.main(args)  # help, or the explanation of what is missing
         return
     try:
-        sys.exit(subprocess.call(sync.uv_script(uv, Path(skillsync.__file__).resolve(), *args)))
+        sys.exit(subprocess.call(sync.uv_script(uv, Path(module.__file__).resolve(), *args)))
     except KeyboardInterrupt:
         sys.exit(130)
 
@@ -241,6 +247,12 @@ def status() -> None:
     mine, changed = skillsync.local_summary(conn)
     print(f"skills     {mine} in {skillsync.skills_root()}"
           + (f", {changed} new or changed since the last push/pull (claude-brain skills)" if changed else ""))
+    from brain import configsync
+
+    changed_config = configsync.local_summary(conn)
+    print("config     " + (f"{', '.join(changed_config)} new or changed since the last push/pull"
+                            if changed_config else "in step with the last push/pull")
+          + ("; auto on" if configsync.auto_enabled() else "; auto off (optional: claude-brain config auto on)"))
     mcp_on = mcp_setup.SERVER_NAME in mcp_setup._load(mcp_setup.desktop_config_path()).get("mcpServers", {})
     print(f"mcp        {'on in Claude Desktop' if mcp_on else 'off (optional: claude-brain mcp enable)'}")
 
@@ -301,7 +313,13 @@ def main(argv=None) -> None:
     elif command == "resume":
         resume(rest)
     elif command == "skills":
-        skills(rest)
+        from brain import skillsync
+
+        cloud_tool(skillsync, rest)
+    elif command == "config":
+        from brain import configsync
+
+        cloud_tool(configsync, rest)
     else:
         sys.exit(f"unknown command {command!r}\n\n{USAGE}")
 

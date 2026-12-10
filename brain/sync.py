@@ -505,6 +505,19 @@ def sync_aliases(local: sqlite3.Connection, remote) -> int:
     return relabel_sessions(local)
 
 
+def sync_config(local: sqlite3.Connection, remote) -> None:
+    """CLAUDE.md and settings.json, when `config auto` is on. Its own failure never stops the sync."""
+    from brain import configsync
+
+    if not configsync.auto_enabled():
+        return
+    try:
+        configsync.add_notices(configsync.auto_sync(local, configsync.ConfigCloud(remote), configsync.claude_dir()))
+    except Exception as exc:  # noqa: BLE001 - logged by the hook, the rest of the sync goes on
+        remote.rollback()
+        print(f"config auto-sync failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+
+
 def main(argv=None) -> None:
     utf8_output()  # run by uv as its own process, printing straight to the caller's console
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -591,6 +604,7 @@ def main(argv=None) -> None:
         pending_up, pending_down = sync_pending(local, remote)
         transcripts = carry.push_transcripts(local, remote, ended=args.ended)
         record_sync(remote)
+        sync_config(local, remote)  # after the commit above, so its rollback can't undo the sync
         local.close()
     say(f"synced {sent} message(s), {digests} digest(s) up, {pulled} down, {transcripts} transcript(s) "
         f"in {time.monotonic() - started:.1f}s")

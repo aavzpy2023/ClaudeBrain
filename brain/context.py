@@ -239,12 +239,15 @@ def hook_output(payload: dict, count: int) -> str | None:
     source = payload.get("source", "startup")
     from brain import pending
 
+    from brain import configsync
+
     notes = pending.enabled() and source in FRESH_SOURCES
+    config_news = configsync.take_notices() if source in FRESH_SOURCES else None
     if source == "resume" or not (count or notes):
-        return None
+        return _with_message(None, config_news)
     cwd = payload.get("cwd") or os.getcwd()
     if not db_path().is_file():
-        return None
+        return _with_message(None, config_news)
     session_id = payload.get("session_id")
     conn = connect()
     try:
@@ -263,10 +266,18 @@ def hook_output(payload: dict, count: int) -> str | None:
             text = f"{text}\n\n{tasks}" if text else tasks
     finally:
         conn.close()
-    if not text:
-        return None
-    return json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart",
-                                              "additionalContext": text}})
+    return _with_message(text, config_news)
+
+
+def _with_message(context: str | None, message: str | None) -> str | None:
+    """additionalContext goes to Claude; systemMessage is shown to the user (config auto-sync news,
+    which Claude doesn't need)."""
+    out: dict = {}
+    if context:
+        out["hookSpecificOutput"] = {"hookEventName": "SessionStart", "additionalContext": context}
+    if message:
+        out["systemMessage"] = "ClaudeBrain config: " + message.replace("\n", "; ")
+    return json.dumps(out) if out else None
 
 
 def run_hook() -> None:

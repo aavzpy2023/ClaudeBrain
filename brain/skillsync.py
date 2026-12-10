@@ -187,6 +187,7 @@ def diff_lines(old: Files, new: Files, old_label: str = "here", new_label: str =
 class Cloud:
     """The `skills` table in Neon. Tests use an in-memory stand-in with the same methods."""
 
+    TABLE = "skills"
     COLUMNS = "name, version, sha256, files, bytes, deleted, host, created_at"
 
     def __init__(self, remote):
@@ -199,13 +200,13 @@ class Cloud:
 
     def heads(self) -> dict[str, dict]:
         return {r["name"]: r for r in self._rows(
-            f"SELECT DISTINCT ON (name) {self.COLUMNS} FROM skills ORDER BY name, version DESC")}
+            f"SELECT DISTINCT ON (name) {self.COLUMNS} FROM {self.TABLE} ORDER BY name, version DESC")}
 
     def history(self, name: str) -> list[dict]:
-        return self._rows(f"SELECT {self.COLUMNS} FROM skills WHERE name = %s ORDER BY version DESC", (name,))
+        return self._rows(f"SELECT {self.COLUMNS} FROM {self.TABLE} WHERE name = %s ORDER BY version DESC", (name,))
 
     def data(self, name: str, version: int) -> bytes | None:
-        row = self.remote.execute("SELECT data FROM skills WHERE name = %s AND version = %s",
+        row = self.remote.execute(f"SELECT data FROM {self.TABLE} WHERE name = %s AND version = %s",
                                   (name, version)).fetchone()
         return bytes(row[0]) if row and row[0] is not None else None
 
@@ -213,29 +214,29 @@ class Cloud:
         """Append a version (data None = a deletion); two computers pushing the same skill at the same
         instant collide on the primary key instead of overwriting each other."""
         version = self.remote.execute(
-            "INSERT INTO skills (name, version, sha256, files, bytes, deleted, host, data) "
-            "SELECT %s, coalesce(max(version), 0) + 1, %s, %s, %s, %s, %s, %s FROM skills WHERE name = %s "
+            f"INSERT INTO {self.TABLE} (name, version, sha256, files, bytes, deleted, host, data) "
+            f"SELECT %s, coalesce(max(version), 0) + 1, %s, %s, %s, %s, %s, %s FROM {self.TABLE} WHERE name = %s "
             "RETURNING version",
             (name, sha, files, size, data is None, socket.gethostname(), data, name)).fetchone()[0]
         self.remote.commit()
         return version
 
 
-def base(conn: sqlite3.Connection, name: str) -> tuple[int, str] | None:
+def base(conn: sqlite3.Connection, name: str, table: str = "skill_sync") -> tuple[int, str] | None:
     """The version this computer last pushed or pulled, and its hash: what tells edits made here
     from edits made elsewhere."""
-    row = conn.execute("SELECT version, sha256 FROM skill_sync WHERE name = ?", (name,)).fetchone()
+    row = conn.execute(f"SELECT version, sha256 FROM {table} WHERE name = ?", (name,)).fetchone()
     return (row[0], row[1]) if row else None
 
 
-def set_base(conn: sqlite3.Connection, name: str, version: int, sha: str) -> None:
-    conn.execute("INSERT OR REPLACE INTO skill_sync (name, version, sha256, synced_at) VALUES (?, ?, ?, ?)",
+def set_base(conn: sqlite3.Connection, name: str, version: int, sha: str, table: str = "skill_sync") -> None:
+    conn.execute(f"INSERT OR REPLACE INTO {table} (name, version, sha256, synced_at) VALUES (?, ?, ?, ?)",
                  (name, version, sha, _now()))
     conn.commit()
 
 
-def drop_base(conn: sqlite3.Connection, name: str) -> None:
-    conn.execute("DELETE FROM skill_sync WHERE name = ?", (name,))
+def drop_base(conn: sqlite3.Connection, name: str, table: str = "skill_sync") -> None:
+    conn.execute(f"DELETE FROM {table} WHERE name = ?", (name,))
     conn.commit()
 
 
@@ -551,17 +552,17 @@ def run(conn, cloud, root: Path, args, say=print) -> int:
     return remove(conn, cloud, root, args.name, args.yes, say)
 
 
-def main(argv=None) -> None:
-    utf8_output()
-    args = build_parser().parse_args(argv)
+def with_cloud(what: str, work) -> None:
+    """Connect to Neon (schema up to date), run work(local_conn, remote) and exit with its code.
+    Shared by `skills` and `config`, which both move files only through the cloud."""
     url = neon_url()
     if not url:
-        sys.exit("skills travel through the cloud mirror, which is off: run `claude-brain cloud connect` "
+        sys.exit(f"{what} travel through the cloud mirror, which is off: run `claude-brain cloud connect` "
                  "and `claude-brain cloud setup` first")
     try:
         import psycopg
     except ImportError:
-        sys.exit("skills need uv to fetch the Postgres driver: https://docs.astral.sh/uv/")
+        sys.exit(f"{what} need uv to fetch the Postgres driver: https://docs.astral.sh/uv/")
     try:
         remote = connect_awake(url)
     except psycopg.OperationalError:
@@ -570,7 +571,7 @@ def main(argv=None) -> None:
         ensure_schema(remote)
         local = connect()
         try:
-            code = run(local, Cloud(remote), skills_root(), args)
+            code = work(local, remote)
         except ValueError as exc:
             print(f"error: {exc}", file=sys.stderr)
             code = 2
@@ -578,6 +579,12 @@ def main(argv=None) -> None:
             local.close()
     if code:
         sys.exit(code)
+
+
+def main(argv=None) -> None:
+    utf8_output()
+    args = build_parser().parse_args(argv)
+    with_cloud("skills", lambda local, remote: run(local, Cloud(remote), skills_root(), args))
 
 
 if __name__ == "__main__":

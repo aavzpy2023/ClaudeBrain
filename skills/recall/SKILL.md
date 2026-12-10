@@ -47,6 +47,7 @@ and `MLvsGNN` are both `mlvsgnn`. Partial names work (`gnn`).
 | What is pending / left to do / deferred | `B pending list [--project P \| --all-projects] [--blocked]`, then `B pending show <id>` — the shared task list, not a history search |
 | Register a task you set aside, or close one | `B pending add --title "…" --brief "goal; files; decisions made; done when…" [--waiting-on "…"] [--priority 1-3]`; `B pending done\|drop <id>` |
 | Share the user's own skills (`~/.claude/skills`) with their other computers | `B skills` (status), `B skills push <name>`, `B skills pull <name>` (dry run + diff), `B skills diff\|log <name>` — needs the cloud mirror; see the rule below |
+| Share the global `~/.claude/CLAUDE.md` and the shared keys of `settings.json` (never hooks or env) | `B config` (status), `B config push [settings\|claude-md]`, `B config pull [item]` (dry run + diff), `B config diff\|log <item>` — same rule as skills |
 | Group/rename projects | `B alias <folder name, git remote or path> <name>` — applies at any depth, on every machine (synced); no args lists aliases |
 | Import claude.ai chats | `B import <export folder or zip> [--inspect]` (the user downloads the export first) |
 | Export to Markdown/Obsidian | `B export <project> \| --all --out <folder>` — the user picks the folder (e.g. their vault); secrets redacted unless `--no-redact` |
@@ -118,7 +119,7 @@ and the decision, not just the diff.
   and add `--yes` only after they confirm. Never add `--transcripts` unless they ask to delete
   Claude Code's own files too. For a leaked secret, also remind them to rotate it: forgetting
   it here doesn't un-leak it.
-- `skills pull` and `skills rm` change what Claude reads in every later session. Run them without
+- `skills pull`, `skills rm` and `config pull` change what Claude reads in every later session. Run them without
   `--yes` first, show the user the diff, and add `--yes` only after they confirm. Never add `--force`
   or `--allow-secrets` on your own: say what the refusal means and let the user decide.
 - If `projects` shows one generic folder name (`tarea1`, `sections`) holding unrelated work, or

@@ -3,7 +3,7 @@
 -- database's recorded version is lower than this one (never lower: see sync.ensure_schema).
 -- Bump schema_version on every change, and keep changes additive — machines still running an
 -- older ClaudeBrain keep pushing with the columns they know.
--- schema_version: 5
+-- schema_version: 6
 
 CREATE EXTENSION IF NOT EXISTS unaccent;
 
@@ -141,6 +141,22 @@ CREATE TABLE IF NOT EXISTS skills (
     sha256     text NOT NULL,  -- of names + contents + executable bits, not of data
     files      integer NOT NULL,
     bytes      bigint NOT NULL,  -- uncompressed
+    deleted    boolean NOT NULL DEFAULT false,
+    host       text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    data       bytea,
+    PRIMARY KEY (name, version)
+);
+
+-- The user's global Claude Code config (v6), same shape and rules as `skills`: name `claude-md`
+-- (~/.claude/CLAUDE.md, whole) or `settings` (only the keys every computer shares, as JSON).
+-- Written and read only by `claude-brain config` (brain/configsync.py). Owner only.
+CREATE TABLE IF NOT EXISTS config (
+    name       text NOT NULL,
+    version    integer NOT NULL,
+    sha256     text NOT NULL,
+    files      integer NOT NULL,
+    bytes      bigint NOT NULL,
     deleted    boolean NOT NULL DEFAULT false,
     host       text NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now(),

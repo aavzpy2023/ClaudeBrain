@@ -114,6 +114,7 @@ record.
 | 🧭 **Session continuity, opt-in** | `claude-brain context on`: each new session starts with the project's digest (up to ~750 tokens) and a 3-line list of your latest sessions there; after `/clear`, a handoff card of the session you just left; after a compaction, a pointer to the verbatim transcript; and a heads-up when a conversation passes 120k tokens. So starting fresh costs you nothing. Local, no network, off by default. |
 | ✅ **Pending tasks that outlive the session** | `claude-brain pending on` tells Claude to register whatever it defers (`pending add`, with a self-contained brief), so it survives closing the session and syncs to every computer. See them in the web **Pending** tab or with `pending list`, then `pending start <id>` opens a fresh, short Claude session on one task with its brief as the first prompt — a cheap cold start instead of one ever-longer conversation. Blocked tasks (`--waiting-on`) and priorities (P1–P3) keep the list honest. |
 | 🧰 **Your skills on every computer** | `claude-brain skills push <name>` uploads a skill from `~/.claude/skills`; `skills pull <name>` shows the diff on another computer and writes it with `--yes`, backing up what it replaces. Every version is kept (rollback), conflicts are caught, likely secrets are refused, and nothing moves on its own. |
+| ⚙️ **Your config on every computer** | `claude-brain config push` uploads your global `CLAUDE.md` and the part of `settings.json` that means the same everywhere (model, permissions, attribution…); `config pull` writes it on another computer with the same rules as skills. Hooks, `env`, `allow` rules and rules naming local paths stay on each computer. |
 | 🔌 **MCP server, opt-in** | `claude-brain mcp enable` exposes the archive to Claude Desktop (and, by snippet, Cursor, Codex, Gemini CLI…) as seven read-only tools; off by default, one command to turn off. |
 | 📴 **Offline-first** | The local SQLite is the source of truth; sync just catches up whenever there is internet. |
 
@@ -760,6 +761,39 @@ claude-brain skills rm paper-review --yes # delete everywhere: the other compute
 - The claude.ai connector cannot read the skills table, and `claude-brain status` counts the skills changed here
   since their last push or pull.
 
+### Sharing your config between computers (`config`)
+
+Two items travel the same way as skills: `claude-md` is your global `~/.claude/CLAUDE.md`, whole, and `settings`
+is the part of `~/.claude/settings.json` that means the same on every computer. The file is never split: each
+computer keeps one `settings.json`, push uploads only its shared part, and pull writes that part back into the
+other computer's file, leaving the rest as it was.
+
+```
+claude-brain config                       # both items here and in the cloud: same, changed here, cloud newer, conflict…
+claude-brain config push                  # upload whatever is new or changed here (or name one: push settings)
+claude-brain config pull                  # on the other computer: dry run, prints the diff
+claude-brain config pull --yes            # write it; the file it replaces is backed up first
+claude-brain config diff settings         # this copy against the cloud's
+claude-brain config log claude-md         # every version the cloud keeps
+claude-brain config auto on               # from now on the hooks' sync moves them by itself (see below)
+```
+
+| Travels | Stays on each computer |
+|---|---|
+| `model`, `modelSettings`, `attribution`, `includeCoAuthoredBy`, `cleanupPeriodDays`, `switchModelsOnFlag`, `theme` | `hooks` (they run commands, and each computer installs its own), `env`, `apiKeyHelper`, `sidebarMode`, any other key |
+| `permissions.deny` and `permissions.ask` rules that name no path (they only restrict) | `permissions.allow` and `permissions.defaultMode` (they let Claude act without asking: whoever could write to the cloud could widen them everywhere), rules with an absolute path or this computer's home (`Read(//home/you/data/**)`), `permissions.additionalDirectories` |
+
+- A shared key removed on one computer is removed on the others at their next pull.
+- **Automatic, with `config auto on`** (per computer). The sync the hooks already run, after every reply and at
+  session start, pushes what changed here and pulls what changed elsewhere, but only when one side alone
+  changed. A conflict (both computers edited it) or a copy that was never synced and differs is left alone and
+  reported at the next session start, for you to settle with `config diff` and `push`/`pull --force`. Updates
+  and conflicts appear as a one-line message when a session starts. Claude Code reads `CLAUDE.md` when a session
+  starts, so a version pulled mid-session applies from the next session or `/clear`.
+- Versions, conflicts, `--force`, `--version` rollback, the secret check and backups
+  (`~/.local/share/claude-brain/config-backups/`) work as for skills. `claude-brain status` says which items changed
+  here since their last push or pull.
+
 ### Resuming an old conversation
 
 | Situation | What happens |
@@ -819,6 +853,7 @@ brain/
   carry.py     whole transcripts through Neon: upload on session end, `resume` anywhere
   pending.py   claude-brain pending: deferred tasks, the SessionStart note, `start`
   skillsync.py claude-brain skills: your ~/.claude/skills through Neon, versioned, explicit push/pull
+  configsync.py claude-brain config: ~/.claude/CLAUDE.md and the shared keys of settings.json, same rules
   context.py   optional continuity: briefing, /clear handoff, size heads-up (claude-brain context)
   blame.py     claude-brain blame: sessions that changed a file, why, and commits
   stats.py     claude-brain stats: volume, rhythm, streaks, projects, tools
@@ -972,11 +1007,22 @@ repo (same remote) or the same aliased folder end up under one project name.
 - [ ] `web`: close and edit pending tasks from the browser (today: CLI only)
 - [x] Your own skills on every computer: versioned push/pull through Neon
 - [ ] `web`: a Skills tab (versions and diffs)
+- [x] Your global `CLAUDE.md` and the shared keys of `settings.json` on every computer
 - [x] Share aliases across machines through Neon
 - [x] Windows support (exec-form hooks, both path styles) — awaiting a real-machine test
 - [x] Git-aware projects: same remote = same project, on any machine and in any subfolder
 
 ## 📜 Changelog
+
+### 0.27.0
+- **Your config on every computer**: `claude-brain config [status] | push | pull | diff | log`, for
+  `~/.claude/CLAUDE.md` (whole) and the shared keys of `~/.claude/settings.json` (model, `deny`/`ask` rules
+  without local paths, attribution…). Pull merges those keys into the other computer's file and leaves hooks,
+  `env`, `allow` rules, `defaultMode`, `sidebarMode` and local-path rules alone: nothing that grants permissions
+  comes from the cloud.
+- `claude-brain config auto on`: the hooks' sync pushes and pulls them by itself when only one side changed;
+  conflicts are reported at the next session start and never resolved alone. Same safeguards as skills; never automatic.
+- Cloud schema v6 (table `config`), applied automatically on the next sync.
 
 ### 0.26.0
 - **Pending tasks that outlive the session**: `claude-brain pending add|list|show|start|done|drop|reopen|edit`.

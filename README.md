@@ -1293,6 +1293,16 @@ repo (same remote) or the same aliased folder end up under one project name.
   matches as a prefix). Archiving, project names and reading sessions work in any script — see
   the roadmap for search.
 
+## 🧩 Works well with
+
+**[paper_template](https://github.com/aavzpy2023/paper_template)**: a LaTeX template for scientific papers in which
+every number is written by a script and each journal layout is one file. Its `paper_idea.md` records what the paper
+decided; ClaudeBrain keeps how and why. When a reviewer asks why a sample was excluded or a threshold chosen,
+`claude-brain blame scripts/07_step.py` lists the sessions that changed that step and the request behind each change.
+
+**[q1-paper-writing](https://github.com/aavzpy2023/q1-paper-writing)**: a free agent skill that writes and polishes
+each section of a scientific paper, calibrated to the quartile of the target journal.
+
 ## License
 
 [MIT](LICENSE) © 2026 Andrey

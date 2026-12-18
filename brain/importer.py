@@ -92,7 +92,9 @@ def iso(ts: str | None) -> str | None:
     if not ts:
         return None
     try:
-        dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+        # Python 3.10 only reads fractions of exactly 3 or 6 digits.
+        padded = re.sub(r"\.(\d+)", lambda m: "." + m[1][:6].ljust(6, "0"), ts.replace("Z", "+00:00"))
+        dt = datetime.fromisoformat(padded)
     except ValueError:
         return ts
     if dt.tzinfo is None:

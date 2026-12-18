@@ -12,7 +12,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PurePath
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -30,7 +30,7 @@ RETENTION_DAYS = 3650
 
 def _posix(path) -> str:
     # Forward slashes work in Git Bash (Claude Code's shell on Windows) and need no escaping.
-    return Path(path).as_posix()
+    return (path if isinstance(path, PurePath) else Path(path)).as_posix()
 
 
 def commands(python: str, repo: Path, uv: str | None) -> dict:

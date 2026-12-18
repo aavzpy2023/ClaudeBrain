@@ -1300,9 +1300,6 @@ every number is written by a script and each journal layout is one file. Its `pa
 decided; ClaudeBrain keeps how and why. When a reviewer asks why a sample was excluded or a threshold chosen,
 `claude-brain blame scripts/07_step.py` lists the sessions that changed that step and the request behind each change.
 
-**[q1-paper-support](https://github.com/aavzpy2023/q1-paper-support)**: free agent skills that help you draft and polish
-each section of a scientific paper, calibrated to the quartile of the target journal.
-
 ## License
 
 [MIT](LICENSE) © 2026 Andrey

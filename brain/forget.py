@@ -63,8 +63,13 @@ def forget_sessions(conn, ids, synced: bool = False) -> int:
 
 
 def forget_project_digests(conn, project: str) -> int:
+    """The project's digests, and its paper records: their folders stop being copied and the next
+    sync deletes the cloud's versions."""
+    from brain import records
+
     n = conn.execute("DELETE FROM digests WHERE scope = 'project' AND key = ?", (project,)).rowcount
-    conn.execute("INSERT OR IGNORE INTO pending_remote (op, arg) VALUES ('project_digests', ?)", (project,))
+    conn.executemany("INSERT OR IGNORE INTO pending_remote (op, arg) VALUES ('project_digests', ?)",
+                     [(name,) for name in sorted(records.forget_local(conn, project))])
     conn.commit()
     return n
 
@@ -119,6 +124,8 @@ def _cloud_note(say) -> None:
 
 
 def run(args, conn, root: Path = DEFAULT_ROOT, say=print) -> None:
+    from brain import records
+
     if args.kind == "text":
         text = " ".join(args.targets)
         if len(text) < MIN_TEXT:
@@ -129,6 +136,12 @@ def run(args, conn, root: Path = DEFAULT_ROOT, say=print) -> None:
         say(f"{'redacted' if args.yes else 'would redact'} it in {total} message(s) of {len(hits)} session(s):")
         for h in hits[:10]:
             say(f"  {h['session_id'][:8]}  {h['n']:>4}×  {h['title'] or '(untitled)'}")
+        for folder in records.folders_with(conn, text):
+            say(f"it is also in the paper records of {folder}, which ClaudeBrain doesn't edit: "
+                f"{'they are' if args.yes else 'they would be'} no longer copied to the cloud. Take it out of the "
+                "files, then run `claude-brain records on` there")
+            if args.yes:
+                records.turn_off(conn, Path(folder), say=lambda *_: None)
         if args.yes:
             redact_text(conn, text)
             _cloud_note(say)
@@ -152,6 +165,9 @@ def run(args, conn, root: Path = DEFAULT_ROOT, say=print) -> None:
         if files:
             say(f"{'deleted' if args.yes else 'would delete'} {len(files)} Claude Code transcript file(s)/folder(s) "
                 "too — those sessions can't be resumed afterwards")
+        if args.kind == "project" and rows:
+            say(f"{'and' if args.yes else 'and would forget'} its digests and the cloud's copies of its paper records, "
+                "if any (your files stay)")
         if args.yes:
             forget_sessions(conn, [r["session_id"] for r in rows] + elsewhere)
             if args.kind == "project" and rows:

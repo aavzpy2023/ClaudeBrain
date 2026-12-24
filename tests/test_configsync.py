@@ -172,6 +172,36 @@ def test_run_without_items_picks_only_what_needs_it(two):
         run(a.conn, cloud, a.root, Namespace(action="diff", names=None, name="hooks", version=None), say=a.say)
 
 
+def test_pull_without_items_names_what_differs_and_force_brings_it(two):
+    a, b, cloud = two
+    (a.root / "CLAUDE.md").write_text("# home\n")
+    a.settings({"model": "opus"})
+    push(a.conn, cloud, a.root, ["claude-md", "settings"], say=a.say)
+    (b.root / "CLAUDE.md").write_text("# work\n")  # never synced here: "differs"
+
+    def pull_all(force):
+        return run(b.conn, cloud, b.root, Namespace(action="pull", names=[], yes=True, force=force, version=None),
+                   say=b.say)
+
+    assert pull_all(force=False) == 1
+    out = b.text()
+    assert "claude-brain config pull claude-md --force --yes" in out and "nothing new" not in out
+    assert b.settings() == {"model": "opus"}  # what has no doubt still comes down
+    assert (b.root / "CLAUDE.md").read_text() == "# work\n"
+    assert pull_all(force=True) == 0
+    assert (b.root / "CLAUDE.md").read_text() == "# home\n"
+
+    (a.root / "CLAUDE.md").write_text("# home 2\n")
+    push(a.conn, cloud, a.root, ["claude-md"], say=a.say)
+    (b.root / "CLAUDE.md").write_text("# work 2\n")  # both sides moved: "conflict"
+    b.text()
+    assert pull_all(force=False) == 1 and "claude-md: differs" in b.text()
+    assert pull_all(force=True) == 0
+    assert (b.root / "CLAUDE.md").read_text() == "# home 2\n"
+    b.text()
+    assert pull_all(force=False) == 0 and "nothing new in the cloud" in b.text()
+
+
 def test_auto_sync_moves_only_one_sided_changes_and_reports_conflicts(two):
     a, b, cloud = two
     (a.root / "CLAUDE.md").write_text("# v1\n")

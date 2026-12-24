@@ -329,6 +329,8 @@ claude-brain skills rm paper-review --yes # delete everywhere: the other compute
   skill folder that is itself a link is never replaced. Limit: 5 MB per skill.
 - The claude.ai connector cannot read the skills table, and `claude-brain status` counts the skills changed here
   since their last push or pull.
+- `pull --all` brings what is new. A skill that differs and was never synced here, or changed on both sides, is
+  named and left out; add `--force` to include it.
 
 ## Sharing your config between computers (`config`)
 
@@ -353,6 +355,8 @@ claude-brain config auto on               # from now on the hooks' sync moves th
 | `permissions.deny` and `permissions.ask` rules that name no path (they only restrict) | `permissions.allow` and `permissions.defaultMode` (they let Claude act without asking: whoever could write to the cloud could widen them everywhere), rules with an absolute path or this computer's home (`Read(//home/you/data/**)`), `permissions.additionalDirectories` |
 
 - A shared key removed on one computer is removed on the others at their next pull.
+- `config pull` with no item named brings what is new. An item that differs and was never synced here, or changed on
+  both sides, is named and left out; add `--force` to include it.
 - **Automatic, with `config auto on`** (per computer). The sync the hooks already run, after every reply and at
   session start, pushes what changed here and pulls what changed elsewhere, but only when one side alone
   changed. A conflict (both computers edited it) or a copy that was never synced and differs is left alone and
@@ -362,6 +366,33 @@ claude-brain config auto on               # from now on the hooks' sync moves th
 - Versions, conflicts, `--force`, `--version` rollback, the secret check and backups
   (`~/.local/share/claude-brain/config-backups/`) work as for skills. `claude-brain status` says which items changed
   here since their last push or pull.
+
+## Keeping every version of a paper's record (`records`)
+
+`paper_idea.md` (the question, the claims, the decisions) and `data_sources.md` (where the data come from) often
+stay out of git, because the repository is public and the paper is not. `records` keeps their history in your Neon
+database instead. It is off until you switch a folder on:
+
+```
+cd ~/papers/my-paper
+claude-brain records on                       # copy both files now, and after each reply that changed them
+claude-brain records                          # the folders copied from here, and each file here and in the cloud
+claude-brain records log paper_idea.md        # every version, with its date and computer
+claude-brain records diff paper_idea.md --version 3
+claude-brain records pull paper_idea.md --version 3 --yes   # bring it back; the file here is backed up first
+claude-brain records off                      # stop copying (the versions already there stay)
+```
+
+- **It uploads the files whole**: the argument of an unpublished paper. That is why it is asked for folder by folder,
+  on each computer. The claude.ai connector cannot read the table.
+- **The files are the truth.** The sync only uploads. It never writes, deletes or merges one of your files.
+- **Two computers.** Run `records on` in the folder on the second one too; `records pull --yes` brings the files.
+  When the other computer has a newer version, or both changed, nothing moves and the next session start says so.
+- Files with what looks like a secret are not copied; the next session start says so. The replaced file of a `pull`
+  goes to `~/.local/share/claude-brain/records-backups/`.
+- Copies are named by project and path in the repo, so several papers in one repository are kept apart.
+- `forget project <name>` deletes the copies and stops the copying on every computer. `forget text "…"` replaces the
+  text in every version, and switches off the folders here whose files still hold it.
 
 ## Resuming an old conversation
 

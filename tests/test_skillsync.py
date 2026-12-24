@@ -210,3 +210,17 @@ def test_status_and_push_all_pick_only_new_or_changed_skills(two):
     assert "one" in out and "same" in out and "changed here" in out
     with pytest.raises(ValueError):
         run(a.conn, cloud, a.root, skillsync.build_parser().parse_args(["push"]), say=a.say)
+
+
+def test_pull_all_names_what_differs_and_force_brings_it(two):
+    a, b, cloud = two
+    a.write("one", {"SKILL.md": "home"})
+    push(a.conn, cloud, a.root, ["one"], say=a.say)
+    b.write("one", {"SKILL.md": "work"})
+    parse = skillsync.build_parser().parse_args
+    assert run(b.conn, cloud, b.root, parse(["pull", "--all", "--yes"]), say=b.say) == 1
+    out = b.text()
+    assert "claude-brain skills pull one --force --yes" in out and "nothing new" not in out
+    assert b.read("one") == "work"
+    assert run(b.conn, cloud, b.root, parse(["pull", "--all", "--yes", "--force"]), say=b.say) == 0
+    assert b.read("one") == "home"

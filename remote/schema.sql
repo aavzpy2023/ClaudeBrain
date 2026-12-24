@@ -3,7 +3,7 @@
 -- database's recorded version is lower than this one (never lower: see sync.ensure_schema).
 -- Bump schema_version on every change, and keep changes additive — machines still running an
 -- older ClaudeBrain keep pushing with the columns they know.
--- schema_version: 6
+-- schema_version: 7
 
 CREATE EXTENSION IF NOT EXISTS unaccent;
 
@@ -163,6 +163,26 @@ CREATE TABLE IF NOT EXISTS config (
     data       bytea,
     PRIMARY KEY (name, version)
 );
+
+-- Every version of a paper's own record, paper_idea.md and data_sources.md (v7), for the folders
+-- with `claude-brain records on`. Same shape and rules as `skills`; name is
+-- `<project>/<path in the repo>`. The sync appends (brain/records.py); `forget project` deletes and
+-- leaves one `deleted` version, so another computer doesn't upload its copy again. Owner only: the
+-- argument of an unpublished paper.
+CREATE TABLE IF NOT EXISTS records (
+    name       text NOT NULL,
+    project    text NOT NULL GENERATED ALWAYS AS (split_part(name, '/', 1)) STORED,
+    version    integer NOT NULL,
+    sha256     text NOT NULL,
+    files      integer NOT NULL,
+    bytes      bigint NOT NULL,
+    deleted    boolean NOT NULL DEFAULT false,
+    host       text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    data       bytea,
+    PRIMARY KEY (name, version)
+);
+CREATE INDEX IF NOT EXISTS records_project ON records (project);
 
 -- Folder-name aliases shared by all machines (last write wins, merged by sync.py).
 CREATE TABLE IF NOT EXISTS aliases (

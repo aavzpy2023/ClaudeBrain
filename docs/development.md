@@ -26,6 +26,7 @@ brain/
   pending.py   claude-brain pending: deferred tasks, the SessionStart note, `start`
   skillsync.py claude-brain skills: your ~/.claude/skills through Neon, versioned, explicit push/pull
   configsync.py claude-brain config: ~/.claude/CLAUDE.md and the shared keys of settings.json, same rules
+  records.py   claude-brain records: a paper's paper_idea.md and data_sources.md, copied by the sync, opt-in
   context.py   optional continuity: briefing, /clear handoff, size heads-up (claude-brain context)
   blame.py     claude-brain blame: sessions that changed a file, why, and commits
   stats.py     claude-brain stats: volume, rhythm, streaks, projects, tools

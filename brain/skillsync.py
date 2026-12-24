@@ -49,6 +49,7 @@ HINTS = {
     "differs": "never synced here: diff, then push --force or pull --force",
     "deleted in cloud": "pull removes it here; push brings it back",
 }
+UNDECIDED = {"differs", "conflict"}  # the user picks a side: a pull without names never does it silently
 
 
 def skills_root() -> Path:
@@ -531,6 +532,12 @@ def _pick(conn, cloud, root: Path, args, wanted: set[str]) -> list[str]:
     return sorted(n for n in pool if state(_local(root, n)[1], base(conn, n), heads.get(n)) in wanted)
 
 
+def say_left_out(names: list[str], command: str, say) -> None:
+    for name in names:
+        say(f"{name}: differs from the cloud copy, left out. See `claude-brain {command} diff {name}`, then "
+            f"`claude-brain {command} pull {name} --force --yes` to replace it (a backup is kept)")
+
+
 def run(conn, cloud, root: Path, args, say=print) -> int:
     action = args.action or "status"
     if action == "status":
@@ -541,10 +548,14 @@ def run(conn, cloud, root: Path, args, say=print) -> int:
             say("nothing new or changed to push")
         return push(conn, cloud, root, names, args.force, args.allow_secrets, say)
     if action == "pull":
-        names = _pick(conn, cloud, root, args, {"cloud only", "cloud newer", "deleted in cloud"})
-        if not names:
+        wanted = {"cloud only", "cloud newer", "deleted in cloud"}
+        names = _pick(conn, cloud, root, args, wanted | UNDECIDED if args.force else wanted)
+        left = [] if args.names or args.force else _pick(conn, cloud, root, args, UNDECIDED)
+        if not names and not left:
             say("nothing new in the cloud")
-        return pull(conn, cloud, root, names, args.yes, args.force, args.version, say)
+        code = pull(conn, cloud, root, names, args.yes, args.force, args.version, say)
+        say_left_out(left, "skills", say)
+        return 1 if left else code
     if action == "diff":
         return diff(conn, cloud, root, args.name, args.version, say)
     if action == "log":

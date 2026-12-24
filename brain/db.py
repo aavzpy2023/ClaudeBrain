@@ -147,7 +147,23 @@ CREATE TABLE IF NOT EXISTS config_sync (
     synced_at TEXT NOT NULL
 );
 
--- Cloud work `forget` leaves for the next sync: ('redact', text) or ('project_digests', name).
+-- Paper folders whose paper_idea.md and data_sources.md the sync copies (`claude-brain records on`,
+-- brain/records.py), and the version of each file this computer last copied or pulled.
+CREATE TABLE IF NOT EXISTS records_folders (
+    folder   TEXT PRIMARY KEY,
+    project  TEXT NOT NULL,
+    prefix   TEXT NOT NULL UNIQUE,  -- what goes before the file name in the cloud
+    added_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE TABLE IF NOT EXISTS records_sync (
+    name      TEXT PRIMARY KEY,
+    version   INTEGER NOT NULL,
+    sha256    TEXT NOT NULL,
+    synced_at TEXT NOT NULL
+);
+
+-- Cloud work `forget` leaves for the next sync: ('redact', text), or ('project_digests', name) for
+-- the project's digests and paper records.
 CREATE TABLE IF NOT EXISTS pending_remote (
     op  TEXT NOT NULL,
     arg TEXT NOT NULL,

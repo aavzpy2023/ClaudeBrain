@@ -29,8 +29,8 @@ if __package__ in (None, ""):
 
 from brain import utf8_output
 from brain.db import db_path
-from brain.skillsync import (HINTS, MAX_BYTES, Cloud, Files, _cloud_label, _when, base, diff_lines, pack,
-                             secrets_in, set_base, state, tree_hash, unpack, with_cloud)
+from brain.skillsync import (HINTS, MAX_BYTES, UNDECIDED, Cloud, Files, _cloud_label, _when, base, diff_lines, pack,
+                             say_left_out, secrets_in, set_base, state, tree_hash, unpack, with_cloud)
 
 ITEMS = {"claude-md": "CLAUDE.md", "settings": "settings.json"}
 ALIASES = {"claude-md": "claude-md", "claude.md": "claude-md", "settings": "settings", "settings.json": "settings"}
@@ -161,8 +161,8 @@ def rendered(root: Path, name: str, incoming: bytes) -> bytes:
     return _json(merge(local, json.loads(incoming)), sort=False)
 
 
-def backup(path: Path) -> Path:
-    target = backup_dir() / f"{path.name}-{datetime.now().strftime('%Y%m%d-%H%M%S-%f')}"
+def backup(path: Path, folder: Path | None = None) -> Path:
+    target = (folder or backup_dir()) / f"{path.name}-{datetime.now().strftime('%Y%m%d-%H%M%S-%f')}"
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(path, target)
     return target
@@ -460,10 +460,14 @@ def run(conn, cloud, root: Path, args, say=print) -> int:
     if action == "pull":
         if args.version is not None and len(args.names) != 1:
             raise ValueError("--version needs exactly one item: settings or claude-md")
-        names = _pick(conn, cloud, root, args.names, {"cloud only", "cloud newer"})
-        if not names:
+        wanted = {"cloud only", "cloud newer"}
+        names = _pick(conn, cloud, root, args.names, wanted | UNDECIDED if args.force else wanted)
+        left = [] if args.names or args.force else _pick(conn, cloud, root, args.names, UNDECIDED)
+        if not names and not left:
             say("nothing new in the cloud")
-        return pull(conn, cloud, root, names, args.yes, args.force, args.version, say)
+        code = pull(conn, cloud, root, names, args.yes, args.force, args.version, say)
+        say_left_out(left, "config", say)
+        return 1 if left else code
     if action == "diff":
         return diff(conn, cloud, root, item_name(args.name), args.version, say)
     return log(cloud, item_name(args.name), say)

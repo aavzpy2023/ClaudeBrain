@@ -254,6 +254,7 @@ def record_sync(remote) -> None:
 def sync_forgotten(local: sqlite3.Connection, remote) -> int:
     """Apply `forget` to the cloud and pull other machines' tombstones; returns sessions
     dropped locally because another machine forgot them."""
+    from brain import records
     from brain.forget import REDACTED, forget_sessions
 
     pending = [r[0] for r in local.execute("SELECT session_id FROM forgotten WHERE synced = 0")]
@@ -278,8 +279,10 @@ def sync_forgotten(local: sqlite3.Connection, remote) -> int:
             from brain.carry import forget_text
 
             forget_text(local, remote, arg)
+            records.forget_text(remote, arg, REDACTED)
         elif op == "project_digests":
             remote.execute("DELETE FROM digests WHERE scope = 'project' AND key = %s", (arg,))
+            records.forget_project(remote, arg)
         remote.commit()
         local.execute("DELETE FROM pending_remote WHERE op = ? AND arg = ?", (op, arg))
         local.commit()
@@ -518,6 +521,17 @@ def sync_config(local: sqlite3.Connection, remote) -> None:
         print(f"config auto-sync failed: {type(exc).__name__}: {exc}", file=sys.stderr)
 
 
+def sync_records(local: sqlite3.Connection, remote) -> None:
+    """The paper records of the folders with `records on`. Its own failure never stops the sync."""
+    from brain import configsync, records
+
+    try:
+        configsync.add_notices(records.auto_sync(local, records.RecordsCloud(remote)))
+    except Exception as exc:  # noqa: BLE001 - logged by the hook, tried again on the next sync
+        remote.rollback()
+        print(f"paper records not copied: {type(exc).__name__}: {exc}", file=sys.stderr)
+
+
 def main(argv=None) -> None:
     utf8_output()  # run by uv as its own process, printing straight to the caller's console
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -605,6 +619,7 @@ def main(argv=None) -> None:
         transcripts = carry.push_transcripts(local, remote, ended=args.ended)
         record_sync(remote)
         sync_config(local, remote)  # after the commit above, so its rollback can't undo the sync
+        sync_records(local, remote)
         local.close()
     say(f"synced {sent} message(s), {digests} digest(s) up, {pulled} down, {transcripts} transcript(s) "
         f"in {time.monotonic() - started:.1f}s")

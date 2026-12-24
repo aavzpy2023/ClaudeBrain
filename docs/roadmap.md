@@ -41,6 +41,8 @@
 - [x] Your own skills on every computer: versioned push/pull through Neon
 - [ ] `web`: a Skills tab (versions and diffs)
 - [x] Your global `CLAUDE.md` and the shared keys of `settings.json` on every computer
+- [x] Every version of a paper's `paper_idea.md` and `data_sources.md` in Neon, opt-in per folder
+- [ ] A table of their decisions, derived from those copies ("what did we decide about X?")
 - [x] Share aliases across machines through Neon
 - [x] Windows support (exec-form hooks, both path styles) — awaiting a real-machine test
 - [x] Git-aware projects: same remote = same project, on any machine and in any subfolder

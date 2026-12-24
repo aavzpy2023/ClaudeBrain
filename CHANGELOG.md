@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.28.0
+- **Every version of your paper's record**: `claude-brain records on`, in a paper's folder, copies its
+  `paper_idea.md` and `data_sources.md` to your Neon after each reply that changed them. Off by default and switched
+  on folder by folder, on each computer. `records log`, `diff` and `pull [--version N]` read them back; pull is a
+  dry run until `--yes`. `forget project` and `forget text` reach these copies.
+- Fix: `config pull` and `skills pull --all` said "nothing new in the cloud" when a copy differed but had never been
+  synced on this computer, or had changed on both sides. They now name what they leave out and how to bring it, and
+  `--force` includes it.
+- Cloud schema v7 (table `records`), applied automatically on the next sync.
+
 ## 0.27.1
 - Fix: on Python 3.10, a claude.ai export date whose fraction did not have 3 or 6 digits was stored as it came
   instead of in UTC.

@@ -54,6 +54,13 @@ Config (~/.claude/CLAUDE.md whole, and the keys of settings.json every computer 
   config diff | log <item>        compare with the cloud, list its versions
   config auto on | off            the hooks' sync moves them when only one side changed; conflicts wait for you
 
+Paper records (paper_idea.md and data_sources.md; off until you switch a folder on, on each computer):
+  records on | off [folder]       copy both files whole to your Neon after each reply that changed them
+  records [status]                the folders copied from here, and each file here and in the cloud
+  records push | pull [file…] [--yes] [--version N] [--folder DIR]
+                                  same rules as skills: pull is a dry run without --yes
+  records diff | log [file…]      compare with the cloud, list its versions
+
 Archive:
   forget session <id>… | project <name> | text "<leaked string>"  [--yes] [--transcripts]
                                   remove sessions or a string here and in the cloud (dry run
@@ -196,9 +203,9 @@ def resume(args: list[str]) -> None:
 
 
 def cloud_tool(module, args: list[str]) -> None:
-    """Run `skills` or `config` (a module with main()) under uv, which brings psycopg."""
+    """Run `skills`, `config` or `records` (a module with main()) under uv, which brings psycopg."""
     uv = sync.find_uv()
-    if not sync.neon_url() or not uv or {"-h", "--help"} & set(args) or args[:1] == ["auto"]:
+    if not sync.neon_url() or not uv or {"-h", "--help"} & set(args) or args[:1] in (["auto"], ["off"]):
         module.main(args)  # help, or the explanation of what is missing
         return
     try:
@@ -253,6 +260,14 @@ def status() -> None:
     print("config     " + (f"{', '.join(changed_config)} new or changed since the last push/pull"
                             if changed_config else "in step with the last push/pull")
           + ("; auto on" if configsync.auto_enabled() else "; auto off (optional: claude-brain config auto on)"))
+    from brain import records
+
+    copied = [r["folder"] for r in records.folders(conn)]
+    here = str(Path.cwd().resolve())
+    hint = ("  ← this folder's paper records are not copied (claude-brain records on)"
+            if here not in copied and any(Path(here, n).is_file() for n in records.FILES) else "")
+    print(f"records    {f'{len(copied)} paper folder(s) copied' if copied else 'off (optional: claude-brain records on)'}"
+          f"{hint}")
     mcp_on = mcp_setup.SERVER_NAME in mcp_setup._load(mcp_setup.desktop_config_path()).get("mcpServers", {})
     print(f"mcp        {'on in Claude Desktop' if mcp_on else 'off (optional: claude-brain mcp enable)'}")
 
@@ -320,6 +335,10 @@ def main(argv=None) -> None:
         from brain import configsync
 
         cloud_tool(configsync, rest)
+    elif command == "records":
+        from brain import records
+
+        cloud_tool(records, rest)
     else:
         sys.exit(f"unknown command {command!r}\n\n{USAGE}")
 
